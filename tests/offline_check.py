@@ -142,8 +142,11 @@ class FakeNioClient:
         del mxc
         return SimpleNamespace(body=b"binary-data")
 
-    async def upload(self, payload, content_type="", filename="", encrypt=False):
-        self.uploads.append((payload, content_type, filename, encrypt))
+    async def upload(self, payload, content_type="", filename="", encrypt=False, filesize=None):
+        data = payload.read() if hasattr(payload, "read") else payload
+        if filesize is not None:
+            assert filesize == len(data), "filesize 必须与实际字节数一致"
+        self.uploads.append((data, content_type, filename, encrypt))
         info = {"key": "k", "iv": "i", "hashes": {"sha256": "h"}, "v": "v2"} if encrypt else None
         return SimpleNamespace(content_uri="mxc://example.com/abc"), info
 

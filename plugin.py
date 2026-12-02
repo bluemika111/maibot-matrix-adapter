@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import asyncio
 import base64
+import io
 import logging
 import mimetypes
 import os
@@ -1145,11 +1146,13 @@ class MatrixClient:
         if encrypted and client.olm is None:
             raise RuntimeError("目标房间已加密，但端到端加密库未启用")
 
+        # nio 的 upload 只接受文件对象或回调，裸 bytes 会被拒绝
         upload_response, decryption_info = await client.upload(
-            payload,
+            io.BytesIO(payload),
             content_type=mime,
             filename=filename,
             encrypt=encrypted,
+            filesize=len(payload),
         )
         if isinstance(upload_response, UploadError):
             raise RuntimeError(f"上传 Matrix 媒体失败: {upload_response.message}")
