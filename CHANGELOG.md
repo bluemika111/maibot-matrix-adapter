@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- 登录容错：user_id 的服务器名误写成 homeserver 域名（如 `@bot:im.example.com`）时，自动用本地部分重试并给出修正提示
+- 登录失败的报错补充排查指引，明确 server_name 与 homeserver 域名可能不同
+
 ## 0.1.1
 
 - `_manifest.json` 声明 `plugin_type: "adapter"`，插件在 WebUI 中归类为「适配器」并出现在适配器设置页

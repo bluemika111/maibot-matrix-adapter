@@ -326,7 +326,21 @@ class MatrixClient:
                 device_name=connection.device_name or "MaiBot",
             )
             if isinstance(login_response, LoginError):
-                raise RuntimeError(f"Matrix 登录失败: {login_response.message}")
+                login_response = await self._retry_login_with_localpart(
+                    client,
+                    user_id=user_id,
+                    homeserver=homeserver,
+                    password=password,
+                    device_name=connection.device_name or "MaiBot",
+                    first_error=login_response,
+                )
+            if isinstance(login_response, LoginError):
+                raise RuntimeError(
+                    f"Matrix 登录失败: {login_response.message}。请检查 user_id 是否为 "
+                    f"@用户名:服务器名（服务器名不一定是 homeserver 的域名，"
+                    f"例如 https://im.example.com 的 server_name 通常是 example.com），"
+                    f"也可以只填用户名"
+                )
             client.user_id = login_response.user_id
             client.device_id = login_response.device_id
             client.access_token = login_response.access_token
@@ -365,6 +379,54 @@ class MatrixClient:
         except Exception:
             await self._close_client()
             raise
+
+    async def _retry_login_with_localpart(
+        self,
+        client: Any,
+        *,
+        user_id: str,
+        homeserver: str,
+        password: str,
+        device_name: str,
+        first_error: Any,
+    ) -> Any:
+        """用户 ID 的服务器名与 homeserver 域名不一致时，用本地部分重试登录。
+
+        常见写法错误：homeserver 填 https://im.example.com，user_id 顺手写成
+        @bot:im.example.com，而真实 server_name 是 example.com。服务器会回
+        "User ID does not belong to this homeserver"。这里仅在服务器名恰好等于
+        homeserver 主机名时用本地部分重试，其余情况原样抛出，避免掩盖真正的错误。
+
+        Args:
+            client: 待登录的 AsyncClient。
+            user_id: 配置里的原始用户 ID。
+            homeserver: homeserver 基地址。
+            password: 登录密码。
+            device_name: 设备显示名。
+            first_error: 第一次登录返回的错误响应。
+
+        Returns:
+            Any: 登录成功响应；未触发重试或重试仍失败时返回原始错误响应。
+        """
+
+        error_message = str(getattr(first_error, "message", "") or "")
+        if "belong to this homeserver" not in error_message:
+            return first_error
+        if not user_id.startswith("@") or ":" not in user_id:
+            return first_error
+        localpart, server_name = user_id[1:].split(":", 1)
+        if not localpart or server_name != self._scope.split(":", 1)[0]:
+            return first_error
+
+        self._logger.warning(
+            "矩阵用户 ID 的服务器名 %s 与 homeserver 主机名一致但登录失败，"
+            "按本地部分重试；若成功，建议把 user_id 改成 %s 或直接写 %s",
+            server_name,
+            f"@{localpart}:<server_name>",
+            localpart,
+        )
+        client.user = localpart
+        return await client.login(password=password, device_name=device_name)
 
     async def stop(self) -> None:
         """停止同步循环并关闭客户端（保留加密库与登录状态）。"""
