@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- `_manifest.json` 声明 `plugin_type: "adapter"`，插件在 WebUI 中归类为「适配器」并出现在适配器设置页
+- 适配器由主 Supervisor 加载，可正常使用消息网关与账号访问策略
+
 ## 0.1.0
 
 - 初始版本：Matrix 双向消息网关（`@MessageGateway(route_type="duplex")`）
