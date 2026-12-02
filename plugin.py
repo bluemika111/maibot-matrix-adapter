@@ -303,10 +303,12 @@ class MatrixClient:
         device_id = self._load_or_create_device_id(connection.device_id)
         store_path = self._resolve_store_path(connection.store_path, device_id)
         try:
+            # 限制超时重试次数：地址写错时尽快失败，避免无限退避拖住 Runner 启动
             client_config = AsyncClientConfig(
                 encryption_enabled=bool(connection.enable_e2ee),
                 store_sync_tokens=True,
                 request_timeout=float(connection.request_timeout),
+                max_timeouts=3,
             )
         except ImportWarning as exc:
             raise RuntimeError(
@@ -357,20 +359,9 @@ class MatrixClient:
                 # 加密库恢复的房间加密标记，作为重启后判定加密房间的第一来源
                 self._encrypted_rooms = set(client.encrypted_rooms)
 
-            # 首次全量同步，确保房间状态、成员与加密标记完整
-            first_sync = await client.sync(timeout=0, full_state=True)
-            if isinstance(first_sync, SyncError):
-                raise RuntimeError(f"Matrix 首次同步失败: {first_sync.message}")
-            await self._maintain_crypto()
-            await self._dispatch_sync(first_sync)
-            await self._refresh_direct_rooms()
-            self._refresh_mention_keywords()
-
-            self._running = True
-            self._sync_task = asyncio.create_task(self._sync_loop(), name="matrix-sync-loop")
-            self._ready = True
+            self._scope = self._build_scope(homeserver)
             self._logger.info(
-                "Matrix 适配器已连接: user=%s device=%s homeserver=%s e2ee=%s",
+                "Matrix 已登录: user=%s device=%s homeserver=%s e2ee=%s",
                 self._user_id,
                 self._device_id,
                 homeserver,
@@ -379,6 +370,35 @@ class MatrixClient:
         except Exception:
             await self._close_client()
             raise
+
+    async def begin_sync(self) -> None:
+        """开始首次同步并启动常驻同步循环。
+
+        必须在上报网关就绪之后调用：Host 只接受已就绪网关注入的入站消息，
+        首次同步带出的历史消息同样要走这条校验。
+        """
+
+        client = self._client
+        if client is None:
+            raise RuntimeError("Matrix 客户端未初始化")
+
+        # 首次全量同步只取少量历史，避免把房间里的旧消息整批灌进主链
+        first_sync = await client.sync(
+            timeout=0,
+            full_state=True,
+            sync_filter={"room": {"timeline": {"limit": 10}}},
+        )
+        if isinstance(first_sync, SyncError):
+            raise RuntimeError(f"Matrix 首次同步失败: {first_sync.message}")
+        await self._maintain_crypto()
+        await self._dispatch_sync(first_sync)
+        await self._refresh_direct_rooms()
+        self._refresh_mention_keywords()
+
+        self._running = True
+        self._sync_task = asyncio.create_task(self._sync_loop(), name="matrix-sync-loop")
+        self._ready = True
+        self._logger.info("Matrix 同步循环已启动")
 
     async def _retry_login_with_localpart(
         self,
@@ -1215,6 +1235,8 @@ class MatrixAdapterPlugin(MaiBotPlugin):
             await client.stop()
             return
 
+        # 先上报就绪，再开始同步：Host 只接受已就绪网关注入的入站消息，
+        # 首次同步带出的历史消息也会走这条校验，顺序反了会被全部拒收。
         self._client = client
         self._ready = True
         await self.ctx.gateway.update_state(
@@ -1230,6 +1252,11 @@ class MatrixAdapterPlugin(MaiBotPlugin):
             },
         )
         self.ctx.logger.info("Matrix 网关已就绪: %s", client.user_id)
+
+        try:
+            await client.begin_sync()
+        except Exception as exc:
+            self.ctx.logger.error("Matrix 同步启动失败: %s", exc, exc_info=True)
 
     async def on_unload(self) -> None:
         """卸载插件并断开 Matrix 连接。"""
