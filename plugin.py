@@ -856,11 +856,20 @@ class MatrixClient:
         return False
 
     def _is_dm_room(self, room: MatrixRoom) -> bool:
-        """判断房间是否为私聊（DM）。"""
+        """判断房间是否为私聊（DM）。
+
+        Matrix 没有群聊/私聊的硬边界，m.direct 才是标准标记。这里对两人房间
+        再做一层区分：有名字的房间按群聊处理（用户自建的专属房间很常见），
+        只有连名字都没有的两人房间才认为是对端发起的私聊，避免把带名字的房间
+        误判成私聊后撞上主程序的私聊策略。
+        """
 
         if room.room_id in self._direct_rooms:
             return True
-        return room.member_count == 2 and self._user_id in room.users
+        if room.member_count != 2 or self._user_id not in room.users:
+            return False
+        display_name = str(room.display_name or "").strip()
+        return not display_name or display_name == room.room_id
 
     def _room_display_name(self, room: MatrixRoom) -> str:
         """返回房间显示名（带缓存）。"""

@@ -263,12 +263,19 @@ async def _run_checks(module) -> None:
     assert message["raw_message"][0] == {"type": "reply", "data": {"target_message_id": "$prev"}}
     assert message["raw_message"][1] == {"type": "text", "data": "麦麦你好"}
 
-    # 4. 私聊房间：两人房间不写 group_info
-    dm_room = _make_room(module, room_id="!dm:example.com", members=2, encrypted=True)
+    # 4. 私聊房间：无名两人房间不写 group_info
+    dm_room = _make_room(module, room_id="!dm:example.com", members=2, encrypted=True, name="")
     message = await client._build_inbound_message(dm_room, _make_text_event(module, body="私聊"))
     assert message is not None
     assert "group_info" not in message["message_info"]
     assert message["message_info"]["additional_config"]["matrix_encrypted"] is True
+
+    # 4b. 有名字的两人房间按群聊处理，避免误撞主程序的私聊策略
+    named_two_person = _make_room(module, room_id="!named:example.com", members=2, name="星鱼小窝")
+    message = await client._build_inbound_message(named_two_person, _make_text_event(module, body="群聊"))
+    assert message is not None
+    assert message["message_info"]["group_info"]["group_name"] == "星鱼小窝"
+    assert message["message_info"]["group_info"]["group_id"] == "!named:example.com"
 
     # 5. 图片入站（未加密）
     message = await client._build_inbound_message(room, _make_image_event(module))
