@@ -706,10 +706,12 @@ class MatrixClient:
             if media is None:
                 raw_message.append({"type": "text", "data": f"[媒体消息] {body}".strip()})
             elif mime.startswith("image/"):
+                # data 是给模型看的可见文本，不能放 mxc:// 这种它打不开的协议；
+                # 真正的图片内容通过 binary_data_base64 传给主程序。
                 raw_message.append(
                     {
                         "type": "image",
-                        "data": media_url,
+                        "data": "",
                         "binary_data_base64": base64.b64encode(media).decode("ascii"),
                     }
                 )
@@ -718,7 +720,7 @@ class MatrixClient:
                 raw_message.append(
                     {
                         "type": "voice",
-                        "data": media_url,
+                        "data": "",
                         "binary_data_base64": base64.b64encode(media).decode("ascii"),
                     }
                 )

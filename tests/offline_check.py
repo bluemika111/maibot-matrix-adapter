@@ -286,7 +286,8 @@ async def _run_checks(module) -> None:
     assert message["is_picture"] is True
     image_component = message["raw_message"][0]
     assert image_component["type"] == "image"
-    assert image_component["data"] == "mxc://example.com/img"
+    # data 是给模型看的可见文本，不能是 mxc:// 协议
+    assert image_component["data"] == ""
     assert base64.b64decode(image_component["binary_data_base64"]) == b"binary-data"
 
     # 6. 出站文本（群聊）
